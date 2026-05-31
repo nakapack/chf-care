@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CHF Care - D-METHOD Smart Guide</title>
+    
+    <!-- Fonts (Enlarged and highly readable for elderly patients) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;600;700;800&family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { 
+            font-family: 'Sarabun', sans-serif; 
+            background-color: #f8fafc; 
+            color: #1e293b; 
+            -webkit-tap-highlight-color: transparent; 
+            font-size: 18px; /* ปรับขนาดฐานตัวอักษรของทั้งระบบให้อ่านง่ายสำหรับผู้สูงอายุ */
+        }
+        h1, h2, h3, h4, .font-prompt { font-family: 'Prompt', sans-serif; }
+        .page-content { display: none; animation: fadeIn 0.25s ease-out; }
+        .page-content.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        .safe-area-bottom { padding-bottom: env(safe-area-inset-bottom); }
+        .nav-active { color: #1e40af !important; }
+        .nav-active i { transform: scale(1.15); color: #1e40af; }
+        
+        /* สไตล์สำหรับสัญญาณไฟ 3 สี */
+        .color-green { background-color: #10b981; color: #ffffff; }
+        .color-yellow { background-color: #f59e0b; color: #1e293b; }
+        .color-red { background-color: #ef4444; color: #ffffff; animation: pulseRed 2s infinite; }
+        @keyframes pulseRed {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.02); box-shadow: 0 0 15px rgba(239, 68, 68, 0.6); }
+        }
+    </style>
+
+    <script>
+        // API Key สำหรับตรวจเมนูอาหาร (Gemini 1.5 Flash)
+        const apiKey = "AIzaSyBcOYgsfnaY1LQvytxYs7WQxckOlS9RaDk";
+
+        const MOTIVATION_MESSAGES = [
+            "หัวใจของคุณมีค่าที่สุด การดูแลตัวเองในวันนี้ คือของขวัญที่ดีที่สุดสำหรับคนที่คุณรัก",
+            "การคุมเค็มในวันนี้ ช่วยลดภาระให้หัวใจทำงานได้สบายขึ้นนะครับ",
+            "ภูมิใจในตัวเองที่วันนี้คุณตั้งใจดูแลตัวเองและทานยา สู้ๆ ครับ!",
+            "ทุกมื้อที่ลดเค็มลง คือการยืดอายุขัยให้หัวใจแข็งแรงขึ้น",
+            "เหนื่อยหน่อยแต่คุ้มค่า เพื่อรอยยิ้มของครอบครัวและสุขภาพที่ดีของคุณเอง",
+            "การพักผ่อนที่เพียงพอ คือการให้หัวใจได้ซ่อมแซมตัวเองได้อย่างมีประสิทธิภาพ"
+        ];
+
+        // เปลี่ยนหน้าจอการแสดงผล
+        function switchPage(pageId) {
+            document.querySelectorAll('.page-content').forEach(p => p.classList.remove('active'));
+            const targetPage = document.getElementById('page-' + pageId);
+            if (targetPage) targetPage.classList.add('active');
+            
+            document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('nav-active'));
+            const navBtn = document.getElementById('nav-' + pageId);
+            if (navBtn) navBtn.classList.add('nav-active');
+            
+            window.scrollTo(0, 0);
+            if (pageId === 'home') {
+                checkApptNotification();
+                refreshMotivation();
+                renderNameState();
+            } else if (pageId === 'log') {
+                renderLogHistory();
+            }
+        }
+
+        function refreshMotivation() {
+            const quote = MOTIVATION_MESSAGES[Math.floor(Math.random() * MOTIVATION_MESSAGES.length)];
+            const quoteEl = document.getElementById('random-quote');
+            if (quoteEl) quoteEl.innerText = quote;
+        }
+
+        // ระบบบันทึกชื่อผู้ป่วยและแสดงผล
+        function renderNameState() {
+            const savedName = localStorage.getItem('chf_name');
+            const inputContainer = document.getElementById('name-input-container');
+            const displayContainer = document.getElementById('name-display-container');
+            const displayName = document.getElementById('display-name');
+
+            if (savedName && savedName.trim() !== "") {
+                if (inputContainer) inputContainer.classList.add('hidden');
+                if (displayContainer) displayContainer.classList.remove('hidden');
+                if (displayName) displayName.innerText = savedName;
+            } else {
+                if (inputContainer) inputContainer.classList.remove('hidden');
+                if (displayContainer) displayContainer.classList.add('hidden');
+            }
+        }
+
+        function handleNameInput(event) {
+            if (event && event.type === 'keydown' && event.key !== 'Enter') return;
+            const nameEl = document.getElementById('patient-name-input');
+            if (nameEl) {
+                const name = nameEl.value.trim();
+                if (name) {
+                    localStorage.setItem('chf_name', name);
+                    renderNameState();
+                }
+            }
+        }
+
+        function editName() {
+            const savedName = localStorage.getItem('chf_name');
+            const inputEl = document.getElementById('patient-name-input');
+            if (inputEl) {
+                inputEl.value = savedName || "";
+                const inputContainer = document.getElementById('name-input-container');
+                const displayContainer = document.getElementById('name-display-container');
+                if (inputContainer) inputContainer.classList.remove('hidden');
+                if (displayContainer) displayContainer.classList.add('hidden');
+                inputEl.focus();
+            }
+        }
+
+        // --- ระบบบันทึกสุขภาพ (3 สี - 05treatment.png & 11.jpg) ---
+        function saveDailyLog() {
+            const dateInput = document.getElementById('log-date').value;
+            const weightInput = parseFloat(document.getElementById('log-weight').value);
+            const swellingVal = document.querySelector('input[name="symptom-swelling"]:checked')?.value || 'normal';
+            const fatigueVal = document.querySelector('input[name="symptom-fatigue"]:checked')?.value || 'normal';
+            const sleepVal = document.querySelector('input[name="symptom-sleep"]:checked')?.value || 'normal';
+            const noteVal = document.getElementById('log-note').value.trim();
+
+            if (isNaN(weightInput) || weightInput <= 0) {
+                alert("กรุณากรอกน้ำหนักตัวที่ถูกต้องด้วยครับ");
+                return;
+            }
+
+            // ประเมินสัญญาณไฟ 3 สีตามเกณฑ์ในภาพ 05treatment.png
+            let logStatus = 'green'; // เขียว = อาการปกติ / ดีเยี่ยม
+            
+            // ประวัติล็อกเดิมเพื่อเทียบน้ำหนักขึ้นเร็ว (น.3: น้ำหนักขึ้นจากเดิม 1 กก. ใน 1-2 วัน หรือ 2 กก. ใน 2-3 วัน)
+            let logs = JSON.parse(localStorage.getItem('chf_daily_logs') || '[]');
+            let isWeightRapidRise = false;
+            if (logs.length > 0) {
+                const prevWeight = logs[0].weight;
+                const weightDiff = weightInput - prevWeight;
+                if (weightDiff >= 2.0) {
+                    isWeightRapidRise = true; // ขึ้นเกิน 2 กิโลกรัม -> แดง
+                } else if (weightDiff >= 1.0) {
+                    isWeightRapidRise = true; // ขึ้นเกิน 1 กิโลกรัม -> เหลือง/แดง ขึ้นกับอาการบวมร่วมด้วย
+                }
+            }
+
+            // 1. ระดับ แดง (อันตราย): มีอาการรุนแรงอย่างใดอย่างหนึ่ง หรือน้ำหนักเพิ่มฉับพลันมาก
+            if (swellingVal === 'danger' || fatigueVal === 'danger' || sleepVal === 'danger' || weightInput >= 999 || (logs.length > 0 && (weightInput - logs[0].weight) >= 2.0)) {
+                logStatus = 'red';
+            } 
+            // 2. ระดับ เหลือง (ต้องระวัง): บวมปานกลาง หรือเหนื่อยปานกลาง หรือนอนราบเริ่มไอ
+            else if (swellingVal === 'warning' || fatigueVal === 'warning' || sleepVal === 'warning' || (logs.length > 0 && (weightInput - logs[0].weight) >= 1.0)) {
+                logStatus = 'yellow';
+            }
+
+            const newLog = {
+                id: Date.now(),
+                date: dateInput || new Date().toISOString().split('T')[0],
+                weight: weightInput,
+                swelling: swellingVal,
+                fatigue: fatigueVal,
+                sleep: sleepVal,
+                note: noteVal,
+                status: logStatus
+            };
+
+            logs.unshift(newLog);
+            localStorage.setItem('chf_daily_logs', JSON.stringify(logs));
+            
+            // แสดงสถานะจำลองการประเมิน
+            showEvaluationAlert(logStatus);
+            
+            // ล้างฟอร์ม
+            document.getElementById('log-weight').value = '';
+            document.getElementById('log-note').value = '';
+            // รีเซ็ตวิทยุกลุ่มกลับเป็น ปกติ
+            document.getElementById('swell-normal').checked = true;
+            document.getElementById('fatigue-normal').checked = true;
+            document.getElementById('sleep-normal').checked = true;
+
+            renderLogHistory();
+        }
+
+        // แสดงสัญลักษณ์สัญญาณเตือนอัจฉริยะ (05treatment.png)
+        function showEvaluationAlert(status) {
+            const popup = document.getElementById('log-alert-popup');
+            const title = document.getElementById('log-alert-title');
+            const desc = document.getElementById('log-alert-desc');
+            const icon = document.getElementById('log-alert-icon');
+            
+            popup.classList.remove('hidden');
+
+            if (status === 'red') {
+                title.innerText = "🔴 สัญญาณอันตราย (สีแดง)";
+                desc.innerHTML = `พบอาการผิดปกติรุนแรง หรือน้ำหนักตัวเพิ่มขึ้นฉับพลัน!<br><b>คำแนะนำ:</b> ควรรีบไปพบแพทย์ด่วนทันที หรือเดินทางไปห้องฉุกเฉินใกล้บ้าน`;
+                icon.className = "fa-solid fa-triangle-exclamation text-red-600 text-5xl mb-2";
+            } else if (status === 'yellow') {
+                title.innerText = "🟡 สัญญาณต้องระวัง (สีเหลือง)";
+                desc.innerHTML = `เริ่มมีอาการเหนื่อยหรือน้ำคั่ง เท้าบวม หรือน้ำหนักขึ้นเล็กน้อย<br><b>คำแนะนำ:</b> ให้ลดปริมาณการรับประทานอาหารเค็ม ควบคุมการดื่มน้ำอย่างเคร่งครัด และพบแพทย์หากอาการไม่ดีขึ้น`;
+                icon.className = "fa-solid fa-circle-exclamation text-amber-500 text-5xl mb-2";
+            } else {
+                title.innerText = "🟢 สัญญาณคงที่ (สีเขียว)";
+                desc.innerHTML = `ร่างกายคงที่ สุขภาพดีเยี่ยม น้ำหนักปกติ ไม่เหนื่อย นอนราบได้ดี!<br><b>คำแนะนำ:</b> ดูแลตัวเองตามแผนการรักษาอย่างสม่ำเสมอ และอย่าลืมบันทึกตรวจสุขภาพทุกวันนะครับ`;
+                icon.className = "fa-solid fa-circle-check text-green-500 text-5xl mb-2";
+            }
+        }
+
+        function closeEvaluationAlert() {
+            document.getElementById('log-alert-popup').classList.add('hidden');
+        }
+
+        function deleteLog(id) {
+            let logs = JSON.parse(localStorage.getItem('chf_daily_logs') || '[]');
+            logs = logs.filter(l => l.id !== id);
+            localStorage.setItem('chf_daily_logs', JSON.stringify(logs));
+            renderLogHistory();
+        }
+
+        // ฟังก์ชันวาดประวัติบันทึกสุขภาพ (ตารางประจำวัน 11.jpg)
+        function renderLogHistory() {
+            const container = document.getElementById('log-table-rows');
+            if (!container) return;
+            const logs = JSON.parse(localStorage.getItem('chf_daily_logs') || '[]');
+            
+            if (logs.length === 0) {
+                container.innerHTML = '<tr><td colspan="6" class="text-xs text-slate-400 text-center py-6 italic">ยังไม่มีข้อมูลบันทึกรายวัน</td></tr>';
+                return;
+            }
+
+            const statusLabel = {
+                'normal': '🟢 ปกติ',
+                'warning': '🟡 ต้องระวัง',
+                'danger': '🔴 อันตราย'
+            };
+
+            container.innerHTML = logs.map(log => {
+                const dateObj = new Date(log.date);
+                const dateStr = dateObj.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+                
+                let rowBgClass = '';
+                if (log.status === 'red') rowBgClass = 'bg-red-50';
+                else if (log.status === 'yellow') rowBgClass = 'bg-amber-50';
+                else rowBgClass = 'bg-emerald-50/40';
+
+                return `
+                    <tr class="border-b border-slate-100 ${rowBgClass} text-[13px] text-center">
+                        <td class="p-2 font-bold text-slate-600 text-left">${dateStr}</td>
+                        <td class="p-2 font-extrabold text-blue-700">${log.weight}</td>
+                        <td class="p-2">${statusLabel[log.swelling] || '🟢'}</td>
+                        <td class="p-2">${statusLabel[log.fatigue] || '🟢'}</td>
+                        <td class="p-2">${statusLabel[log.sleep] || '🟢'}</td>
+                        <td class="p-2 text-left text-[11px] max-w-[100px] truncate" title="${log.note || ''}">${log.note || '-'}</td>
+                        <td class="p-2">
+                            <button onclick="deleteLog(${log.id})" class="text-red-500 p-1 active:scale-90"><i class="fa-solid fa-trash"></i></button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // --- ระบบการจดบันทึกนัดหมาย (O: Outpatient) ---
+        function saveAppointment() {
+            const doctor = document.getElementById('appt-doctor').value.trim();
+            const date = document.getElementById('appt-date').value;
+            if (!doctor || !date) return;
+            let appts = JSON.parse(localStorage.getItem('chf_appts') || '[]');
+            appts.push({ id: Date.now(), doctor, date });
+            appts.sort((a, b) => new Date(a.date) - new Date(b.date));
+            localStorage.setItem('chf_appts', JSON.stringify(appts));
+            document.getElementById('appt-doctor').value = '';
+            document.getElementById('appt-date').value = '';
+            renderAppointments();
+            checkApptNotification();
+        }
+
+        function deleteAppointment(id) {
+            let appts = JSON.parse(localStorage.getItem('chf_appts') || '[]');
+            appts = appts.filter(a => a.id !== id);
+            localStorage.setItem('chf_appts', JSON.stringify(appts));
+            renderAppointments();
+            checkApptNotification();
+        }
+
+        function addToCalendar(dateStr, doctor) {
+            const d = new Date(dateStr);
+            const dateFmt = d.toISOString().replace(/-|:|\.\d\d\d/g, "").split('T')[0];
+            const url = `https://www.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent('นัดพบ '+doctor)}&dates=${dateFmt}/${dateFmt}&details=${encodeURIComponent('ติดตามอาการ CHF: เหนื่อย, น้ำหนัก, บวม')}`;
+            window.open(url, '_blank');
+        }
+
+        function renderAppointments() {
+            const container = document.getElementById('appt-list');
+            if (!container) return;
+            const appts = JSON.parse(localStorage.getItem('chf_appts') || '[]');
+            if (appts.length === 0) {
+                container.innerHTML = '<p class="text-sm text-slate-400 text-center py-6 italic">ยังไม่มีบันทึกนัดหมายแพทย์</p>';
+                return;
+            }
+            container.innerHTML = appts.map(appt => {
+                const date = new Date(appt.date).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
+                return `
+                    <div class="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm mb-3">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="text-xs font-black text-blue-500 uppercase tracking-wider">${date}</p>
+                                <p class="font-bold text-slate-700 text-base mt-0.5">นัดพบ: ${appt.doctor}</p>
+                            </div>
+                            <button onclick="deleteAppointment(${appt.id})" class="text-slate-400 p-2 text-base active:text-red-500"><i class="fa-solid fa-trash-can"></i></button>
+                        </div>
+                        <button onclick="addToCalendar('${appt.date}', '${appt.doctor}')" 
+                                class="w-full mt-3 py-2.5 bg-blue-50 text-blue-600 rounded-xl text-xs font-black flex items-center justify-center gap-2 active:bg-blue-100">
+                            <i class="fa-solid fa-calendar-plus"></i> เพิ่มลงในปฏิทินของฉัน
+                        </button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function checkApptNotification() {
+            const appts = JSON.parse(localStorage.getItem('chf_appts') || '[]');
+            const popup = document.getElementById('appt-popup');
+            const msgEl = document.getElementById('appt-msg');
+            if (!popup) return;
+            
+            const today = new Date();
+            today.setHours(0,0,0,0);
+            const upcoming = appts.find(a => {
+                const d = new Date(a.date);
+                const diff = Math.ceil((d - today) / (1000*60*60*24));
+                return diff >= 0 && diff <= 2;
+            });
+            if (upcoming) {
+                popup.classList.remove('hidden');
+                msgEl.innerText = `อีก 2 วัน จะถึงวันนัดพบ ${upcoming.doctor} ครับ`;
+            } else {
+                popup.classList.add('hidden');
+            }
+        }
+
+        // --- ระบบ AI ประเมินอาหารอัจฉริยะ (10diet.png) ---
+        async function analyzeFood() {
+            const input = document.getElementById('food-input').value.trim();
+            const result = document.getElementById('food-result');
+            if (!input) return;
+
+            result.classList.remove('hidden');
+            result.innerHTML = `
+                <div class="p-4 bg-blue-50 border border-blue-200 rounded-xl flex items-center gap-2 text-sm font-semibold">
+                    <i class="fa-solid fa-circle-notch animate-spin text-blue-600"></i>
+                    <p class="text-blue-600">กำลังส่งข้อมูลให้พยาบาล AI วิเคราะห์ความเค็ม...</p>
+                </div>
+            `;
+
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{
+                            parts: [{
+                                text: `ผู้ป่วยภาวะหัวใจล้มเหลว (CHF) ถามว่าสามารถกินเมนูอาหารนี้ได้หรือไม่: "${input}" \n\nโปรดประเมินปริมาณโซเดียมและความเหมาะสมสั้นๆ สำหรับผู้สูงอายุ โดยระบุว่า: \n1. ทานได้สะดวก / ทานแบบจำกัดปรุง / หรือควรหลีกเลี่ยง \n2. ให้เหตุผลอิงเรื่องความเค็มหรือปริมาณโซเดียม (สูงสุดไม่เกิน 2,000 มก. ต่อวันตามคู่มือ) \n\nให้กระชับมากที่สุด ไม่เกิน 2 ประโยค จัดรูปแบบชัดเจนด้วยภาษาเข้าใจง่ายและถนอมน้ำใจ`
+                            }]
+                        }]
+                    })
+                });
+
+                if (!response.ok) throw new Error("API Connection Failed");
+
+                const data = await response.json();
+                const aiResponse = data.candidates[0].content.parts[0].text;
+                
+                let bgClass = "bg-amber-50 border-amber-200 text-amber-800";
+                let icon = "fa-triangle-exclamation";
+                if (aiResponse.includes("หลีกเลี่ยง") || aiResponse.includes("ไม่แนะนำ") || aiResponse.includes("ห้าม")) {
+                    bgClass = "bg-red-50 border-red-200 text-red-700";
+                    icon = "fa-circle-xmark";
+                } else if (aiResponse.includes("ทานได้") || aiResponse.includes("เหมาะสม") || aiResponse.includes("ผ่าน")) {
+                    bgClass = "bg-green-50 border-green-200 text-green-700";
+                    icon = "fa-circle-check";
+                }
+
+                result.innerHTML = `
+                    <div class="p-4 border rounded-2xl ${bgClass} shadow-sm">
+                        <p class="font-bold text-sm flex items-start gap-2 leading-relaxed">
+                            <i class="fa-solid ${icon} mt-0.5 text-base shrink-0"></i>
+                            <span>${aiResponse}</span>
+                        </p>
+                    </div>
+                `;
+            } catch (e) {
+                // ระบบ Fallback ตรวจจับความเค็มเบื้องต้น หาก API ขัดข้องหรือโควต้าหมด
+                const saltyKeywords = ["เค็ม", "ปลาร้า", "ส้มตำ", "บะหมี่", "ไส้กรอก", "แฮม", "ดอง", "กระป๋อง", "น้ำปลา", "ซีอิ๊ว", "กะปิ", "ต้มยำ", "ไข่เค็ม", "แดดเดียว", "กุนเชียง", "เกลือ", "ปลาเค็ม", "ผงชูรส", "สำเร็จรูป"];
+                const isSalty = saltyKeywords.some(word => input.includes(word));
+                
+                if (isSalty) {
+                    result.innerHTML = `
+                        <div class="p-4 bg-red-50 border border-red-200 rounded-2xl shadow-sm text-xs">
+                            <p class="text-red-700 font-bold leading-relaxed">
+                                <i class="fa-solid fa-circle-xmark mr-2 text-red-500"></i>"${input}" มีเกลือหรือส่วนผสมโซเดียมที่เสี่ยงสะสมน้ำคั่งสูง เป็นอาหารที่ควรหลีกเลี่ยงตามคำแนะนำในคู่มือครับ
+                            </p>
+                        </div>
+                    `;
+                } else {
+                    result.innerHTML = `
+                        <div class="p-4 bg-green-50 border border-green-200 rounded-2xl shadow-sm text-xs">
+                            <p class="text-green-700 font-bold leading-relaxed">
+                                <i class="fa-solid fa-circle-check mr-2 text-green-500"></i>"${input}" คาดว่าสามารถรับประทานได้เบื้องต้น แต่ต้องปรุงสดใหม่ ไม่เค็ม และต้องควบคุมโซเดียมไม่ให้เกิน 2,000 มก. ต่อวันนะครับ
+                            </p>
+                        </div>
+                    `;
+                }
+            }
+        }
+
+        // --- ระบบการแชร์ผ่าน LINE / Clipboard ---
+        function copyLink() {
+            const url = window.location.href;
+            const el = document.createElement('textarea');
+            el.value = url;
+            document.body.appendChild(el);
+            el.select();
+            document.execCommand('copy');
+            document.body.removeChild(el);
+            const toast = document.getElementById('copy-toast');
+            if (toast) {
+                toast.classList.remove('hidden');
+                setTimeout(() => toast.classList.add('hidden'), 2000);
+            }
+        }
+
+        function shareToLine() {
+            const url = window.location.href;
+            const text = "คู่มือดูแลหัวใจอัจฉริยะ (CHF D-METHOD) คู่ใจคนไข้และญาติผู้ป่วยโรคหัวใจล้มเหลว: " + url;
+            window.open(`https://line.me/R/msg/text/?${encodeURIComponent(text)}`, '_blank');
+        }
+
+        // ฟังก์ชันตรวจสอบเบราว์เซอร์ภายในแอป LINE
+        function checkLineBrowser() {
+            const ua = navigator.userAgent || navigator.vendor || window.opera;
+            if (ua.indexOf("Line") > -1) {
+                const alertBanner = document.getElementById('line-browser-alert');
+                if (alertBanner) {
+                    alertBanner.classList.remove('hidden');
+                }
+            }
+        }
+
+        window.onload = function() {
+            renderNameState();
+            renderAppointments();
+            checkApptNotification();
+            refreshMotivation();
+            checkLineBrowser(); // เรียกตรวจสอบ LINE Browser ทันทีเมื่อเปิดหน้าเว็บ
+            
+            // ตั้งค่าวันที่ของบันทึกสุขภาพให้เป็นวันปัจจุบัน
+            const logDateInput = document.getElementById('log-date');
+            if (logDateInput) {
+                logDateInput.value = new Date().toISOString().split('T')[0];
+            }
+        };
+    </script>
+</head>
+<body class="pb-28">
+
+    <!-- แถบเตือนสำหรับผู้ป่วยที่เปิดในเบราว์เซอร์ของ LINE -->
+    <div id="line-browser-alert" class="hidden bg-amber-500 text-white p-4 text-center sticky top-0 z-[9999] shadow-md flex flex-col items-center gap-1 font-prompt">
+        <p class="font-bold text-sm">⚠️ ข้อมูลบันทึกอาจหายหากเปิดในแอป LINE!</p>
+        <p class="text-xs max-w-sm">แนะนำให้แตะไอคอนสามจุด <i class="fa-solid fa-ellipsis"></i> (หรือปุ่มแชร์) ที่มุมขวาบน แล้วเลือก <b>"เปิดด้วยเบราว์เซอร์อื่น"</b> หรือ <b>"Open in Safari/Chrome"</b> เพื่อให้ระบบจดจำประวัติไว้ได้ถาวรครับ</p>
+        <button onclick="document.getElementById('line-browser-alert').classList.add('hidden')" class="bg-white text-amber-950 px-4 py-1 rounded-full text-[10px] font-bold active:scale-95 transition-transform mt-1">รับทราบและปิดแถบเตือน</button>
+    </div>
+
+    <!-- Header -->
+    <header class="bg-blue-700 text-white p-5 sticky top-0 z-50 shadow-lg flex items-center gap-3">
+        <i class="fa-solid fa-heart-pulse text-2xl animate-pulse text-red-400"></i>
+        <h1 class="text-xl font-bold font-prompt">CHF Care - D-METHOD</h1>
+    </header>
+
+    <main class="p-4 max-w-md mx-auto space-y-6">
+        
+        <!-- หน้าหลัก (Home Hub) -->
+        <div id="page-home" class="page-content active space-y-4">
+            
+            <!-- การ์ดชื่อผู้ป่วย (บันทึก-แสดงผล) -->
+            <div class="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-100 text-center relative overflow-hidden">
+                <div id="name-input-container">
+                    <h2 class="text-xs text-slate-400 mb-3 font-bold uppercase tracking-widest">ยินดีต้อนรับสู่คู่มือรักษาหัวใจ</h2>
+                    <input type="text" id="patient-name-input" onkeydown="handleNameInput(event)" 
+                        placeholder="กรุณาพิมพ์ชื่อของคุณ..." 
+                        class="w-full p-4 bg-slate-50 border-2 border-dashed border-blue-200 rounded-2xl text-center text-lg font-bold outline-none focus:border-solid focus:border-blue-500">
+                    <button onclick="handleNameInput()" class="mt-3 text-blue-600 font-extrabold text-sm hover:underline">บันทึกชื่อผู้ป่วย</button>
+                </div>
+                
+                <div id="name-display-container" class="hidden">
+                    <h2 class="text-sm text-slate-500 font-bold mb-1">สวัสดีครับ คุณ</h2>
+                    <h3 id="display-name" onclick="editName()" class="text-2xl font-black text-blue-700 cursor-pointer"></h3>
+                    <p class="text-[11px] text-blue-400 mt-2 font-semibold italic"><i class="fa-solid fa-hand-pointer mr-1"></i> แตะที่ชื่อเพื่อทำการแก้ไขได้ตลอดเวลา</p>
+                </div>
+            </div>
+
+            <!-- ข้อความกระตุ้นใจสร้างพลังบวก (จะสุ่มใหม่ทุกครั้งเมื่อเปิดแอป) -->
+            <div class="bg-gradient-to-br from-blue-600 to-indigo-700 p-5 rounded-[2rem] text-white shadow-xl relative text-left">
+                <i class="fa-solid fa-quote-left text-2xl opacity-30 mb-2 block"></i>
+                <p id="random-quote" class="text-sm font-semibold leading-relaxed italic"></p>
+            </div>
+
+            <!-- แจ้งเตือนวันนัดแพทย์ที่ใกล้เข้ามาถึง (ก่อนนัด 2 วัน) -->
+            <div id="appt-popup" class="hidden bg-amber-50 border-2 border-amber-200 p-4 rounded-2xl flex items-center gap-4 animate-bounce text-left">
+                <div class="w-10 h-10 bg-amber-500 text-white rounded-full flex items-center justify-center shrink-0 text-xl"><i class="fa-solid fa-calendar-day"></i></div>
+                <span id="appt-msg" class="text-xs font-black text-amber-800 leading-snug"></span>
+            </div>
+
+            <!-- โครงสร้างการเรียงลำดับเมนูใหม่ D-M-E-T-H-O-D ตามสั่ง -->
+            <div class="space-y-3 pt-2">
+                
+                <!-- บรรทัดที่ 1: D Diagnosis (โรค) แบบเด่นเต็มกว้างเป็นปุ่มเดี่ยว -->
+                <button onclick="switchPage('d')" class="w-full bg-white p-5 rounded-3xl border border-slate-100 shadow-sm flex flex-col items-center active:bg-blue-50 transition-all">
+                    <div class="w-11 h-11 bg-blue-100 text-blue-600 rounded-xl flex items-center justify-center mb-2 font-black text-lg">D</div>
+                    <span class="text-xs font-black text-slate-700 uppercase tracking-wide">Diagnosis (รู้จักโรคหัวใจล้มเหลว)</span>
+                </button>
+
+                <!-- บรรทัดที่ 2: M (ยา) คู่กับ E (สิ่งแวดล้อม) -->
+                <div class="grid grid-cols-2 gap-3">
+                    <button onclick="switchPage('m')" class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm flex flex-col items-center active:bg-green-50 transition-all">
+                        <div class="w-10 h-10 bg-green-100 text-green-600 rounded-xl flex items-center justify-center mb-2 font-black text-base">M</div>
+                        <span class="text-[11px] font-black text-slate-600 uppercase">Medicine (การกินยา)</span>
+                    </button>
+                    <button onclick="switchPage('e')" class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm flex flex-col items-center active:bg-purple-50 transition-all">
+                        <div class="w-10 h-10 bg-purple-100 text-purple-600 rounded-xl flex items-center justify-center mb-2 font-black text-base">E</div>
+                        <span class="text-[11px] font-black text-slate-600 uppercase">Environment (สิ่งแวดล้อม)</span>
+                    </button>
+                </div>
+
+                <!-- บรรทัดที่ 3: T (การดูแลตัวเอง) คู่กับ H (สุขภาพ) -->
+                <div class="grid grid-cols-2 gap-3">
+                    <button onclick="switchPage('t')" class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm flex flex-col items-center active:bg-orange-50 transition-all">
+                        <div class="w-10 h-10 bg-orange-100 text-orange-600 rounded-xl flex items-center justify-center mb-2 font-black text-base">T</div>
+                        <span class="text-[11px] font-black text-slate-600 uppercase">Treatment (การดูแลตัวเอง)</span>
+                    </button>
+                    <button onclick="switchPage('h')" class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm flex flex-col items-center active:bg-teal-50 transition-all">
+                        <div class="w-10 h-10 bg-teal-100 text-teal-600 rounded-xl flex items-center justify-center mb-2 font-black text-base">H</div>
+                        <span class="text-[11px] font-black text-slate-600 uppercase">Health (สุขภาพร่างกาย)</span>
+                    </button>
+                </div>
+
+                <!-- บรรทัดที่ 4: O (นัดหมาย) คู่กับ D (อาหาร) -->
+                <div class="grid grid-cols-2 gap-3">
+                    <button onclick="switchPage('o')" class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm flex flex-col items-center active:bg-slate-100 transition-all">
+                        <div class="w-10 h-10 bg-slate-100 text-slate-600 rounded-xl flex items-center justify-center mb-2 font-black text-base">O</div>
+                        <span class="text-[11px] font-black text-slate-600 uppercase">Outpatient (วันนัดตรวจ)</span>
+                    </button>
+                    <button onclick="switchPage('diet')" class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm flex flex-col items-center active:bg-indigo-50 transition-all">
+                        <div class="w-10 h-10 bg-indigo-100 text-indigo-600 rounded-xl flex items-center justify-center mb-2 font-black text-base">D</div>
+                        <span class="text-[11px] font-black text-slate-600 uppercase">Diet (อาหาร/จำกัดน้ำ)</span>
+                    </button>
+                </div>
+
+                <!-- บรรทัดที่ 5: บันทึกสุขภาพ (ปุ่มเดี่ยวสีสันสดใสดึงดูดสายตาอย่างดี) -->
+                <button onclick="switchPage('log')" class="w-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white p-5 rounded-3xl shadow-md flex flex-col items-center active:scale-[0.98] transition-all">
+                    <div class="w-11 h-11 bg-white/20 text-white rounded-xl flex items-center justify-center mb-2 text-xl">
+                        <i class="fa-solid fa-notes-medical"></i>
+                    </div>
+                    <span class="text-sm font-black tracking-wider uppercase">📊 บันทึกอาการและสุขภาพประจำวัน (สัญญาณไฟ 3 สี)</span>
+                </button>
+            </div>
+
+            <!-- ระบบการแชร์เพื่อผู้ป่วยใช้ส่งต่อ -->
+            <div class="bg-slate-100 p-4 rounded-3xl mt-4">
+                <p class="text-[10px] font-black text-slate-400 text-center uppercase tracking-widest mb-3">แชร์ต่อคู่มือการรักษาหัวใจ</p>
+                <div class="grid grid-cols-2 gap-3">
+                    <button onclick="copyLink()" class="bg-white text-slate-600 p-3 rounded-2xl text-[11px] font-bold flex items-center justify-center gap-2 border border-slate-200 active:scale-95 transition-transform">
+                        <i class="fa-solid fa-link text-blue-500 text-sm"></i> คัดลอกลิงก์
+                    </button>
+                    <button onclick="shareToLine()" class="bg-[#06c755] text-white p-3 rounded-2xl text-[11px] font-bold flex items-center justify-center gap-2 active:scale-95 transition-transform">
+                        <i class="fa-brands fa-line text-lg"></i> ส่งใน LINE
+                    </button>
+                </div>
+                <div id="copy-toast" class="hidden text-center mt-2 text-blue-600 font-bold text-xs animate-pulse">
+                    <i class="fa-solid fa-check-circle"></i> คัดลอกที่อยู่เว็บเรียบร้อยแล้ว!
+                </div>
+            </div>
+        </div>
+
+        <!-- หน้า D: Diagnosis -->
+        <div id="page-d" class="page-content space-y-4">
+            <button onclick="switchPage('home')" class="text-blue-600 font-bold text-sm flex items-center gap-1"><i class="fa-solid fa-arrow-left"></i> กลับ</button>
+            <h2 class="text-xl font-bold text-blue-800 font-prompt">D: Diagnosis (รู้จักโรค)</h2>
+            <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-100">
+                <p class="text-sm leading-relaxed text-slate-600">
+                    <b class="text-blue-700 text-base block mb-2">"ภาวะหัวใจล้มเหลว (CHF) คือ ภาวะที่หัวใจสูบฉีดเลือดไปเลี้ยงร่างกายได้ไม่เพียงพอ ทำให้เกิดการคั่งของน้ำและเลือด ส่งผลให้มีอาการเหนื่อย หอบ น้ำหนักตัวขึ้นเร็ว เท้าและขาบวม"</b>
+                </p>
+            </div>
+        </div>
+
+        <!-- หน้า M: Medicine -->
+        <div id="page-m" class="page-content space-y-4">
+            <button onclick="switchPage('home')" class="text-green-600 font-bold text-sm flex items-center gap-1"><i class="fa-solid fa-arrow-left"></i> กลับ</button>
+            <h2 class="text-xl font-bold text-green-800 font-prompt">M: Medicine (การใช้ยา)</h2>
+            <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-4">
+                <h3 class="font-bold text-slate-800 border-b pb-2 text-sm">หลักสำคัญในการใช้ยา</h3>
+                <ul class="space-y-3 text-sm text-slate-600">
+                    <li class="flex items-start gap-3"><i class="fa-solid fa-pills text-green-500 mt-1"></i> รับประทานยาตามแพทย์สั่งอย่างสม่ำเสมอ</li>
+                    <li class="flex items-start gap-3"><i class="fa-solid fa-circle-xmark text-red-500 mt-1"></i> ห้ามหยุดยาเอง</li>
+                    <li class="flex items-start gap-3"><i class="fa-solid fa-circle-info text-amber-500 mt-1"></i> ไม่ซื้อยารับประทานเองโดยไม่ปรึกษาแพทย์</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- หน้า E: Environment -->
+        <div id="page-e" class="page-content space-y-4">
+            <button onclick="switchPage('home')" class="text-purple-600 font-bold text-sm flex items-center gap-1"><i class="fa-solid fa-arrow-left"></i> กลับ</button>
+            <h2 class="text-xl font-bold text-purple-800 font-prompt">E: Environment (สิ่งแวดล้อม)</h2>
+            <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-4">
+                <h3 class="font-bold text-slate-800 text-sm">ควรจัดสภาพแวดล้อมที่บ้านให้:</h3>
+                <ul class="space-y-2 text-sm text-slate-600 pl-4 list-disc">
+                    <li>อากาศถ่ายเทสะดวก</li>
+                    <li>พื้นบ้านและห้องน้ำไม่ลื่น</li>
+                    <li>หลีกเลี่ยงฝุ่นละอองและควันบุหรี่</li>
+                    <li>จัดของใช้ที่จำเป็นให้อยู่ใกล้มือ</li>
+                </ul>
+                <h3 class="font-bold text-slate-800 text-sm border-t pt-3 mt-3">การพักผ่อน</h3>
+                <ul class="space-y-2 text-sm text-slate-600 pl-4 list-disc">
+                    <li>นอนหลับพักผ่อนให้เพียงพอในทุกๆ วัน</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- หน้า T: Treatment (04treartment.png) -->
+        <div id="page-t" class="page-content space-y-4">
+            <button onclick="switchPage('home')" class="text-orange-600 font-bold text-sm flex items-center gap-1"><i class="fa-solid fa-arrow-left"></i> กลับ</button>
+            
+            <div class="bg-gradient-to-r from-red-500 to-rose-600 text-white p-4 rounded-3xl shadow-md text-center">
+                <p class="text-[10px] font-bold uppercase tracking-wider opacity-90">T - Treatment</p>
+                <h2 class="text-lg font-bold font-prompt">การรักษาและการดูแลอย่างต่อเนื่อง</h2>
+                <p class="text-[11px] opacity-95">ช่วยให้หัวใจของคุณทำงานได้อย่างปลอดภัยและแข็งแรง</p>
+            </div>
+
+            <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-4">
+                <div class="flex items-center gap-3 border-b pb-3 border-slate-100">
+                    <div class="w-10 h-10 bg-red-100 text-red-600 rounded-full flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-bullhorn text-base"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-slate-800 text-sm">การสังเกตตนเองและการชั่งน้ำหนัก</h3>
+                    </div>
+                </div>
+
+                <div class="space-y-3 text-sm text-slate-600">
+                    <div class="bg-orange-50/50 p-4 rounded-xl">
+                        <h4 class="font-bold text-orange-800 text-sm mb-1"><i class="fa-solid fa-heart-pulse"></i> การรักษาและการปฏิบัติตัว</h4>
+                        <p class="text-xs leading-relaxed">ปฏิบัติตัวตามคำแนะนำของแพทย์ และเฝ้าเช็กสัญญาณความผิดปกติอย่างเคร่งครัด</p>
+                    </div>
+                    <div class="bg-teal-50/50 p-4 rounded-xl">
+                        <h4 class="font-bold text-teal-800 text-sm mb-1"><i class="fa-solid fa-weight-scale"></i> การชั่งน้ำหนักที่ถูกหลัก</h4>
+                        <p class="text-xs leading-relaxed"><b>ควรชั่งน้ำหนักตนเองทุกวัน</b> ในตอนเช้าหลังจากตื่นนอน ปัสสาวะเรียบร้อยแล้ว และก่อนรับประทานอาหารเช้าเสมอ</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- หน้า H: Health -->
+        <div id="page-h" class="page-content space-y-4">
+            <button onclick="switchPage('home')" class="text-teal-600 font-bold text-sm flex items-center gap-1"><i class="fa-solid fa-arrow-left"></i> กลับ</button>
+            <h2 class="text-xl font-bold text-teal-800 font-prompt">H: Health (สุขภาพและสุขอนามัย)</h2>
+            <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-100">
+                <ul class="space-y-3">
+                    <li class="flex items-center gap-4 p-4 bg-red-50 rounded-2xl text-red-800 font-bold text-sm"><i class="fa-solid fa-ban text-lg text-red-600"></i> งดสูบบุหรี่เด็ดขาด</li>
+                    <li class="flex items-center gap-4 p-4 bg-amber-50 rounded-2xl text-amber-800 font-bold text-sm"><i class="fa-solid fa-wine-glass-slash text-lg text-amber-500"></i> งดเครื่องดื่มแอลกอฮอล์</li>
+                    <li class="flex items-center gap-4 p-4 bg-teal-50 rounded-2xl text-teal-800 font-bold text-sm"><i class="fa-solid fa-user-doctor text-lg text-teal-500"></i> ควบคุมโรคประจำตัว (เช่น ความดัน, เบาหวาน)</li>
+                    <li class="flex items-center gap-4 p-4 bg-blue-50 rounded-2xl text-blue-800 font-bold text-sm"><i class="fa-solid fa-bed text-lg text-blue-500"></i> พักผ่อนให้เพียงพอและไม่เหนื่อยล้า</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- หน้า O: Outpatient Referral -->
+        <div id="page-o" class="page-content space-y-4">
+            <button onclick="switchPage('home')" class="text-slate-600 font-bold text-sm flex items-center gap-1"><i class="fa-solid fa-arrow-left"></i> กลับ</button>
+            <h2 class="text-xl font-bold text-slate-800 font-prompt">O: Outpatient Referral (นัดพบแพทย์)</h2>
+            <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-4">
+                <div class="bg-amber-50 text-amber-800 p-4 rounded-xl text-xs font-bold leading-relaxed border-l-4 border-amber-500">
+                    ควรมาพบแพทย์ตามวันเวลานัดหมายทุกครั้งเพื่อติดตามดูแลอย่างต่อเนื่อง:
+                    <ul class="list-disc pl-4 mt-2 font-medium">
+                        <li>ติดตามอาการเหนื่อย</li>
+                        <li>ติดตามการเปลี่ยนแปลงของน้ำหนักตัว</li>
+                        <li>ประเมินอาการบวมของขา</li>
+                    </ul>
+                </div>
+                
+                <div class="bg-slate-50 p-4 rounded-2xl space-y-3">
+                    <h3 class="font-bold text-slate-800 text-xs">ระบุนัดหมายแพทย์ครั้งต่อไป</h3>
+                    <input type="text" id="appt-doctor" placeholder="ชื่อแพทย์ คลินิก หรือแผนก" class="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm outline-none">
+                    <input type="date" id="appt-date" class="w-full p-3 bg-white border border-slate-200 rounded-xl text-sm font-bold">
+                    <button onclick="saveAppointment()" class="w-full bg-blue-600 text-white p-3 rounded-xl font-bold text-xs shadow-md active:scale-95 transition-transform">บันทึกวันนัดหมาย</button>
+                </div>
+
+                <div id="appt-list" class="space-y-2"></div>
+            </div>
+        </div>
+
+        <!-- หน้า Diet: อาหาร (10diet.png) -->
+        <div id="page-diet" class="page-content space-y-4">
+            <button onclick="switchPage('home')" class="text-indigo-600 font-bold text-sm flex items-center gap-1"><i class="fa-solid fa-arrow-left"></i> กลับ</button>
+            <h2 class="text-xl font-bold text-indigo-800 font-prompt">D: Diet (อาหารและโภชนาการสำหรับ CHF)</h2>
+            
+            <div class="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 space-y-4">
+                
+                <div class="bg-gradient-to-r from-teal-500 to-indigo-600 text-white p-4 rounded-2xl shadow-sm text-center">
+                    <h3 class="text-base font-bold">ข้อควรระวังในการควบคุมอาหาร</h3>
+                    <p class="text-[10px] opacity-90">สำหรับผู้ป่วยที่มีภาวะหัวใจล้มเหลว</p>
+                    <div class="mt-2 inline-block bg-white/20 px-3 py-1 rounded-full text-[10px] font-bold">
+                        ลดเค็ม • ลดบวมน้ำ • ลดภาระหัวใจ
+                    </div>
+                </div>
+
+                <!-- ระบบตรวจสอบเมนู AI -->
+                <div class="bg-indigo-50 p-4 rounded-2xl space-y-2">
+                    <h4 class="font-bold text-indigo-800 text-xs flex items-center gap-1">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> ตรวจเมนูอาหารด้วย AI
+                    </h4>
+                    <div class="flex gap-2">
+                        <input type="text" id="food-input" placeholder="พิมพ์ชื่ออาหาร เช่น บะหมี่กึ่งฯ..." class="flex-grow p-3 bg-white border border-indigo-100 rounded-2xl text-xs outline-none font-bold">
+                        <button onclick="analyzeFood()" class="bg-indigo-600 text-white px-4 rounded-2xl active:scale-95 transition-transform"><i class="fa-solid fa-magnifying-glass"></i></button>
+                    </div>
+                    <div id="food-result" class="hidden"></div>
+                </div>
+
+                <!-- 1. โซเดียม -->
+                <div class="bg-teal-50 border border-teal-100 p-4 rounded-2xl space-y-2">
+                    <h3 class="text-teal-800 font-bold text-sm flex items-center gap-1.5">
+                        <i class="fa-solid fa-salt-shaker"></i> โซเดียม (Sodium)
+                    </h3>
+                    <p class="text-xs font-bold text-slate-700">จำกัดไม่เกิน <span class="text-red-500 text-sm">2,000 มก./วัน</span> ซึ่งเทียบเท่าปริมาณ:</p>
+                    <ul class="text-xs text-slate-600 space-y-1 pl-4 list-disc font-medium">
+                        <li>เกลือ <span class="text-teal-700 font-bold">1 ช้อนชา</span></li>
+                        <li>น้ำปลา <span class="text-teal-700 font-bold">4 ช้อนชา</span></li>
+                        <li>ซีอิ๊วขาว <span class="text-teal-700 font-bold">6 ช้อนชา</span></li>
+                        <li>ซอสหอยนางรม <span class="text-teal-700 font-bold">4 ช้อนโต๊ะ</span></li>
+                    </ul>
+                </div>
+
+                <!-- 2. อาหารที่ควรหลีกเลี่ยง -->
+                <div class="bg-red-50 border border-red-100 p-4 rounded-2xl space-y-1.5">
+                    <h3 class="text-red-800 font-bold text-sm flex items-center gap-1.5">
+                        <i class="fa-solid fa-ban"></i> อาหารที่ควรหลีกเลี่ยง
+                    </h3>
+                    <ul class="text-xs text-slate-600 space-y-1 pl-4 list-disc font-medium">
+                        <li>อาหารแปรรูป หมักดอง ปลาเค็ม</li>
+                        <li>อาหารกระป๋อง เนื้อสัตว์แปรรูป (กุนเชียง แฮม ไส้กรอก)</li>
+                        <li>ผงชูรส อาหารสำเร็จรูปชนิดต่างๆ</li>
+                        <li>อาหารแช่แข็งพร้อมปรุง</li>
+                    </ul>
+                </div>
+
+                <!-- 3. น้ำดื่ม -->
+                <div class="bg-blue-50 border border-blue-100 p-4 rounded-2xl">
+                    <h3 class="text-blue-800 font-bold text-sm flex items-center gap-1.5">
+                        <i class="fa-solid fa-droplet"></i> ปริมาณน้ำดื่ม (Water Limit)
+                    </h3>
+                    <p class="text-xs text-slate-600 mt-1 font-medium">
+                        ควบคุมปริมาณน้ำดื่มให้อยู่ที่ <span class="text-red-500 font-bold">1.5 - 2 ลิตรต่อวัน</span> (หรือปฏิบัติตามแพทย์สั่ง)
+                    </p>
+                </div>
+
+                <!-- ป้ายพยาบาลพยากรณ์ -->
+                <div class="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex items-center gap-3">
+                    <i class="fa-solid fa-user-nurse text-3xl text-amber-500 shrink-0"></i>
+                    <div>
+                        <h4 class="font-bold text-amber-800 text-xs">" ชิมก่อนปรุงนะคะ "</h4>
+                        <p class="text-[10px] text-amber-700 font-bold">ลดเค็ม ลดบวมน้ำ ช่วยลดภาระการทำงานของหัวใจ ❤️</p>
+                    </div>
+                </div>
+
+                <!-- 4. เคล็ดลับเพื่อหัวใจแข็งแรง -->
+                <div class="bg-emerald-50 border border-emerald-100 p-4 rounded-2xl space-y-2">
+                    <h3 class="text-emerald-800 font-bold text-sm flex items-center gap-1.5">
+                        <i class="fa-solid fa-square-check"></i> เคล็ดลับสำคัญเพื่อหัวใจแข็งแรง
+                    </h3>
+                    <ul class="text-[11px] text-slate-700 space-y-1.5 font-bold">
+                        <li class="flex items-start gap-1.5">
+                            <i class="fa-solid fa-circle-check text-emerald-500 mt-0.5"></i>
+                            <span>เลือกรับประทานอาหารสด สะอาด และปรุงสุกใหม่</span>
+                        </li>
+                        <li class="flex items-start gap-1.5">
+                            <i class="fa-solid fa-circle-check text-emerald-500 mt-0.5"></i>
+                            <span>ยึดหลักลดเค็ม ลดหวาน ลดมัน</span>
+                        </li>
+                        <li class="flex items-start gap-1.5">
+                            <i class="fa-solid fa-circle-check text-emerald-500 mt-0.5"></i>
+                            <span>ทานผักสดและผลไม้ที่มีความเหมาะสมทุกๆ มื้อ</span>
+                        </li>
+                        <li class="flex items-start gap-1.5">
+                            <i class="fa-solid fa-circle-check text-emerald-500 mt-0.5"></i>
+                            <span>ดื่มน้ำอย่างสม่ำเสมอตามปริมาณที่แพทย์แนะนำ</span>
+                        </li>
+                        <li class="flex items-start gap-1.5 text-red-600">
+                            <i class="fa-solid fa-triangle-exclamation mt-0.5"></i>
+                            <span>หากมีอาการผิดปกติ เช่น หายใจเหนื่อย ร่างกายบวม น้ำหนักขึ้นเร็ว ให้รีบพบแพทย์ในทันที</span>
+                        </li>
+                    </ul>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- หน้า บันทึกสุขภาพประจำวัน (สัญญาณไฟ 3 สี & ตาราง - 05treatment.png & 11.jpg) -->
+        <div id="page-log" class="page-content space-y-4">
+            <button onclick="switchPage('home')" class="text-emerald-600 font-bold text-sm flex items-center gap-1"><i class="fa-solid fa-arrow-left"></i> กลับ</button>
+            
+            <div class="bg-gradient-to-r from-emerald-500 to-teal-600 text-white p-4 rounded-3xl shadow-md text-center">
+                <h2 class="text-lg font-bold font-prompt">📋 ตารางบันทึกประจำวัน</h2>
+                <p class="text-xs opacity-90">บันทึกอาการทุกวัน เพื่อประเมินสัญญาณไฟเตือน 3 สี</p>
+            </div>
+<img src="05treatment.png" ...>
+            <!-- ฟอร์มกรอกบันทึกสุขภาพ (11.jpg) -->
+            <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-4 text-xs font-semibold">
+                <h3 class="font-bold text-slate-800 text-sm border-b pb-2">ทำแบบประเมินรายวัน</h3>
+                
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-slate-500 mb-1">วันที่ชั่งน้ำหนัก</label>
+                        <input type="date" id="log-date" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-slate-500 mb-1">น้ำหนักตัว (กิโลกรัม)</label>
+                        <input type="number" id="log-weight" step="0.1" placeholder="เช่น 60.5" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none font-bold text-blue-700">
+                    </div>
+                </div>
+
+                <!-- กลุ่มคำถามที่ 1: ตรวจอาการบวม -->
+                <div class="space-y-1">
+                    <label class="block text-slate-600 font-bold mb-1">1. อาการบวมบริเวณเท้าหรือขา (ตรวจบวม)</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <label class="flex items-center gap-1.5 p-2 bg-emerald-50 text-emerald-800 border border-emerald-100 rounded-xl cursor-pointer">
+                            <input type="radio" name="symptom-swelling" value="normal" id="swell-normal" checked>
+                            <span>ดี (ไม่บวม)</span>
+                        </label>
+                        <label class="flex items-center gap-1.5 p-2 bg-amber-50 text-amber-800 border border-amber-100 rounded-xl cursor-pointer">
+                            <input type="radio" name="symptom-swelling" value="warning">
+                            <span>เท้าบวม</span>
+                        </label>
+                        <label class="flex items-center gap-1.5 p-2 bg-red-50 text-red-800 border border-red-100 rounded-xl cursor-pointer">
+                            <input type="radio" name="symptom-swelling" value="danger">
+                            <span>บวมถึงหน้าแข้ง</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- กลุ่มคำถามที่ 2: ความเหนื่อย -->
+                <div class="space-y-1">
+                    <label class="block text-slate-600 font-bold mb-1">2. ความเหนื่อยล้าของร่างกาย</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <label class="flex items-center gap-1.5 p-2 bg-emerald-50 text-emerald-800 border border-emerald-100 rounded-xl cursor-pointer">
+                            <input type="radio" name="symptom-fatigue" value="normal" id="fatigue-normal" checked>
+                            <span>ดี (ไม่เหนื่อย)</span>
+                        </label>
+                        <label class="flex items-center gap-1.5 p-2 bg-amber-50 text-amber-800 border border-amber-100 rounded-xl cursor-pointer">
+                            <input type="radio" name="symptom-fatigue" value="warning">
+                            <span>เดินเร็วแล้วเหนื่อย</span>
+                        </label>
+                        <label class="flex items-center gap-1.5 p-2 bg-red-50 text-red-800 border border-red-100 rounded-xl cursor-pointer">
+                            <input type="radio" name="symptom-fatigue" value="danger">
+                            <span>อยู่เฉยๆแล้วเหนื่อย</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- กลุ่มคำถามที่ 3: เวลานอน -->
+                <div class="space-y-1">
+                    <label class="block text-slate-600 font-bold mb-1">3. ท่านอนราบตอนกลางคืน</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <label class="flex items-center gap-1.5 p-2 bg-emerald-50 text-emerald-800 border border-emerald-100 rounded-xl cursor-pointer">
+                            <input type="radio" name="symptom-sleep" value="normal" id="sleep-normal" checked>
+                            <span>นอนราบได้</span>
+                        </label>
+                        <label class="flex items-center gap-1.5 p-2 bg-amber-50 text-amber-800 border border-amber-100 rounded-xl cursor-pointer">
+                            <input type="radio" name="symptom-sleep" value="warning">
+                            <span>นอนแล้วเหนื่อย</span>
+                        </label>
+                        <label class="flex items-center gap-1.5 p-2 bg-red-50 text-red-800 border border-red-100 rounded-xl cursor-pointer">
+                            <input type="radio" name="symptom-sleep" value="danger">
+                            <span>นอนราบไม่ได้</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-slate-500 mb-1">หมายเหตุ / โน้ตสั้น</label>
+                    <input type="text" id="log-note" placeholder="เช่น วันนี้คุมอาหารดีมาก" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none">
+                </div>
+
+                <button onclick="saveDailyLog()" class="w-full bg-emerald-600 text-white p-3 rounded-xl font-bold text-sm shadow-md active:scale-95 transition-all">
+                    💾 บันทึกและประเมินผลสัญญาณไฟ
+                </button>
+            </div>
+
+            <!-- กล่องแสดงเคล็ดลับการชั่งน้ำหนัก (11.jpg) -->
+            <div class="bg-amber-50 border border-amber-200 p-4 rounded-2xl text-xs space-y-1.5">
+                <h4 class="font-bold text-amber-800 text-sm flex items-center gap-1"><i class="fa-solid fa-lightbulb"></i> เคล็ดลับการบันทึกประจำวัน</h4>
+                <ul class="text-amber-700 pl-4 list-disc space-y-1 font-medium">
+                    <li>ชั่งน้ำหนักทุกเช้า หลังตื่นนอน และหลังจากเข้าห้องน้ำเสร็จสิ้น</li>
+                    <li>จดบันทึกประวัติอาการจริงทั้งหมดเพื่อความถูกต้อง</li>
+                    <li>หากประเมินแล้วได้ผลสีแดง/เหลืองเข้ม ควรรีบไปพบแพทย์โดยด่วน</li>
+                    <li>สามารถนำข้อมูลหน้าจอนี้เพื่อยื่นแสดงต่อแพทย์ขณะเข้ารับบริการ</li>
+                </ul>
+            </div>
+
+            <!-- ประวัติการบันทึก (รูปแบบตารางประเมินผลเหมือน 11.jpg) -->
+            <div class="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm space-y-2">
+                <h3 class="font-bold text-slate-800 text-sm">ประวัติตารางบันทึกย้อนหลัง</h3>
+                
+                <div class="overflow-x-auto rounded-xl border border-slate-100">
+                    <table class="w-full min-w-[420px] table-auto border-collapse">
+                        <thead>
+                            <tr class="bg-slate-100 text-[11px] font-black text-slate-500 uppercase tracking-wider text-center">
+                                <th class="p-2 text-left">วันที่</th>
+                                <th class="p-2">น้ำหนัก (กก.)</th>
+                                <th class="p-2">บวม</th>
+                                <th class="p-2">เหนื่อย</th>
+                                <th class="p-2">นอนราบ</th>
+                                <th class="p-2 text-left">หมายเหตุ</th>
+                                <th class="p-2"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="log-table-rows" class="divide-y divide-slate-100">
+                            <!-- บันทึกรายวันจะถูกสร้างที่นี่จาก JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- ป๊อปอัปแจ้งเตือนสัญญาณไฟ 3 สี (05treatment.png) -->
+    <div id="log-alert-popup" class="hidden fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-5">
+        <div class="bg-white w-full max-w-sm rounded-[2rem] shadow-2xl p-6 text-center animate-[fadeIn_0.2s_ease-out] border border-slate-100">
+            <i id="log-alert-icon" class="fa-solid fa-circle-check text-green-500 text-5xl mb-3"></i>
+            <h3 id="log-alert-title" class="text-lg font-black text-slate-800 mb-2"></h3>
+            <p id="log-alert-desc" class="text-sm text-slate-600 leading-relaxed mb-5"></p>
+            <button onclick="closeEvaluationAlert()" class="w-full bg-slate-800 text-white p-3 rounded-2xl font-bold text-xs active:scale-95 transition-transform">รับทราบและปิดหน้านี้</button>
+        </div>
+    </div>
+
+    <!-- แถบเมนูด้านล่าง (Bottom Navigation) -->
+    <nav class="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-md border-t border-slate-100 px-3 py-2 flex justify-around items-center shadow-2xl safe-area-bottom z-[100]">
+        <button onclick="switchPage('home')" id="nav-home" class="nav-btn flex flex-col items-center gap-1 text-slate-400 nav-active">
+            <i class="fa-solid fa-house-chimney text-lg"></i>
+            <span class="text-[9px] font-bold">หน้าหลัก</span>
+        </button>
+        <button onclick="switchPage('diet')" id="nav-diet" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+            <i class="fa-solid fa-bowl-food text-lg"></i>
+            <span class="text-[9px] font-bold">อาหาร</span>
+        </button>
+        <button onclick="switchPage('log')" id="nav-log" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+            <i class="fa-solid fa-notes-medical text-lg"></i>
+            <span class="text-[9px] font-bold">บันทึกอาการ</span>
+        </button>
+        <button onclick="switchPage('o')" id="nav-o" class="nav-btn flex flex-col items-center gap-1 text-slate-400">
+            <i class="fa-solid fa-calendar-check text-lg"></i>
+            <span class="text-[9px] font-bold">นัดหมาย</span>
+        </button>
+    </nav>
+
+</body>
+</html>
